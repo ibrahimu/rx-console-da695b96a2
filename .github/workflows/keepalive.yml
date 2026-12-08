@@ -1,0 +1,34 @@
+# نبضة تُبقي مشروع Supabase حيًّا.
+# المشروع على الخطة المجانية، وتوقفه المنصة تلقائيًا بعد أسبوع بلا نشاط —
+# ووقتها يسقط اسم النطاق نفسه فينكسر التطبيق كله (دخول، إدارة، ملخصات).
+# هذا الطلب اليومي البسيط يَعُدّ نشاطًا فيمنع التوقف.
+# المفتاح المستخدم هو anon العام نفسه الموجود في config.js ومحمي بـRLS.
+name: keepalive
+
+on:
+  schedule:
+    - cron: "17 5 * * *"   # يوميًا ٥:١٧ UTC (٨:١٧ صباحًا بتوقيت الرياض)
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ping Supabase
+        run: |
+          set -euo pipefail
+          URL=$(grep -oE 'https://[a-z0-9]+\.supabase\.co' config.js | head -1)
+          KEY=$(grep -oE 'anonKey:[[:space:]]*"[^"]+"' config.js | sed -E 's/.*"(.*)"/\1/')
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "config.js did not yield a url/key"; exit 1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            "$URL/rest/v1/profiles?select=id&limit=1" -H "apikey: $KEY")
+          echo "REST responded $code"
+          # 200 سليم، و401/403 يعني الخادم حيّ لكن RLS منعت الصف — كلاهما نشاط.
+          case "$code" in
+            200|401|403) exit 0 ;;
+            *) echo "project may be paused or unreachable"; exit 1 ;;
+          esac
