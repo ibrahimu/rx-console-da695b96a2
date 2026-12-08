@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Ping Supabase
         run: |
@@ -32,3 +34,21 @@ jobs:
             200|401|403) exit 0 ;;
             *) echo "project may be paused or unreachable"; exit 1 ;;
           esac
+
+      # GitHub يوقف المهام المجدولة في مستودع لم يصله أي إيداع منذ ٦٠ يومًا.
+      # ختم تاريخ كل ٢٠ يومًا يُبقي المستودع نشطًا فلا تتوقف النبضة نفسها.
+      - name: Refresh repo activity
+        run: |
+          set -euo pipefail
+          today=$(date -u +%s)
+          last=0
+          [ -f .keepalive ] && last=$(date -u -d "$(cat .keepalive)" +%s 2>/dev/null || echo 0)
+          if [ $(( (today - last) / 86400 )) -lt 20 ]; then
+            echo "stamp is still fresh — nothing to commit"; exit 0
+          fi
+          date -u +%Y-%m-%d > .keepalive
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .keepalive
+          git commit -m "keepalive: $(cat .keepalive)"
+          git push
